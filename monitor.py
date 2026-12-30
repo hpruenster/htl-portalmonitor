@@ -106,23 +106,37 @@ def full_list(page, total):
     found = {}
     unchanged = 0
     last_count = -1
-    # The portal loads more announcement groups on vertical scroll.
-    for _ in range(120):
+    def collect():
         for job in read_cards(page):
             if not job["school"] or not job["position"]:
                 raise RuntimeError("Stellenkarte unvollständig (Schule/Position)")
             key = hashlib.sha256(json.dumps([job["reference"], job["school"], job["position"], job["occurrence"], job["details"]], ensure_ascii=False).encode()).hexdigest()
             found[key] = job
-        if len(found) == total:
-            return [dict(j, id=k) for k,j in found.items()]
-        if len(found) > total:
+        if len(found)>total:
             raise RuntimeError(f"Mehr Karten als Treffer: {len(found)}/{total}")
-        unchanged = unchanged+1 if len(found)==last_count else 0
-        last_count = len(found)
-        if unchanged >= 8:
-            break
-        scroller.evaluate("(el) => { el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + Math.max(100, el.clientHeight * 0.8)); }")
-        time.sleep(0.35 if unchanged < 3 else 1.0)
+    # Each virtualized portal card has a persistent wrapper, but its contents
+    # exist only when it intersects the viewport. Visit every wrapper in order.
+    wrappers=scroller.locator("intercom-announcement-item")
+    if wrappers.count():
+        for i in range(wrappers.count()):
+            item=wrappers.nth(i)
+            item.scroll_into_view_if_needed(timeout=15000)
+            item.locator(".job-item").first.wait_for(state="visible",timeout=15000)
+            collect()
+            if len(found)==total:
+                return [dict(j,id=k) for k,j in found.items()]
+    else:
+        # Legacy/simple infinite-scroll list (also exercised by local fixtures).
+        for _ in range(120):
+            collect()
+            if len(found)==total:
+                return [dict(j,id=k) for k,j in found.items()]
+            unchanged=unchanged+1 if len(found)==last_count else 0
+            last_count=len(found)
+            if unchanged>=8:
+                break
+            scroller.evaluate("(el) => { el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + Math.max(100, el.clientHeight * 0.8)); }")
+            time.sleep(0.35 if unchanged<3 else 1.0)
     raise RuntimeError(f"Ergebnisliste unvollständig: {len(found)}/{total} Stellen")
 
 def query_state(browser, state, url=URL):
@@ -150,8 +164,8 @@ def query_state(browser, state, url=URL):
             # Confirm the complete broad search rather than count absent options as zero.
             all_jobs = full_list(page, out["all_count"])
             out["broad_categories"] = sorted(set(j["category"] for j in all_jobs))
-            if all("verwaltungspersonal" in j["category"].casefold() for j in all_jobs):
-                out.update(status="verified",ahs_bmhs_count=0,message="Vollständige unbeschränkte Suche: ausschließlich Verwaltungspersonal.")
+            if all(any(label in j["category"].casefold() for label in ("verwaltungspersonal", "allgemeinbildende pflichtschulen (aps)", "berufsbildende pflichtschulen (bs)")) for j in all_jobs):
+                out.update(status="verified",ahs_bmhs_count=0,message="Vollständige unbeschränkte Suche: ausschließlich nicht zur AHS/BMHS gehörige Kategorien.")
             else:
                 out.update(status="category_not_offered",message="AHS/BMHS nicht im aktiven Filter angeboten; keine bestätigte Nullabfrage.")
             return out
