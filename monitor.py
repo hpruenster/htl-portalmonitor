@@ -71,8 +71,10 @@ def search(page):
         raise RuntimeError(f"Unbekannter Trefferstatus: {text[:120]!r}")
     return int(re.sub(r"\D", "", m.group(1)))
 
-def read_cards(page):
-    return page.locator(".card.announcement").evaluate_all("""cards => cards.flatMap(card => {
+def read_cards(page, cards=None):
+    if cards is None:
+        cards=page.locator(".card.announcement")
+    return cards.evaluate_all("""cards => cards.flatMap(card => {
       const header = card.querySelector('.card-header')?.innerText || '';
       const category = card.querySelector(".nnouncement-header-title-link-text")?.innerText.trim() || header.split('\\n').map(s=>s.trim()).find(Boolean) || '';
       const deadline = header.match(/(\\d{2}\\.\\d{2}\\.\\d{4})\\s*-\\s*(\\d{2}\\.\\d{2}\\.\\d{4})/);
@@ -106,12 +108,13 @@ def full_list(page, total):
     found = {}
     unchanged = 0
     last_count = -1
-    def collect():
-        for job in read_cards(page):
+    def collect(cards=None, group_index=None):
+        for job in read_cards(page, cards):
             if not job["school"] or not job["position"]:
                 raise RuntimeError("Stellenkarte unvollständig (Schule/Position)")
             key = hashlib.sha256(json.dumps([job["reference"], job["school"], job["position"], job["occurrence"], job["details"]], ensure_ascii=False).encode()).hexdigest()
-            found[key] = job
+            scan_key=(group_index,job["occurrence"]) if group_index is not None else key
+            found[scan_key] = dict(job,id=key)
         if len(found)>total:
             raise RuntimeError(f"Mehr Karten als Treffer: {len(found)}/{total}")
     # Each virtualized portal card has a persistent wrapper, but its contents
@@ -124,15 +127,15 @@ def full_list(page, total):
             card=item.locator(".card.announcement")
             card.evaluate("(el) => el.scrollIntoView({block: 'center', inline: 'nearest'})")
             item.locator(".job-item").first.wait_for(state="attached",timeout=15000)
-            collect()
-            if len(found)==total:
-                return [dict(j,id=k) for k,j in found.items()]
+            collect(card, i)
+        if len(found)==total:
+            return list(found.values())
     else:
         # Legacy/simple infinite-scroll list (also exercised by local fixtures).
         for _ in range(120):
             collect()
             if len(found)==total:
-                return [dict(j,id=k) for k,j in found.items()]
+                return list(found.values())
             unchanged=unchanged+1 if len(found)==last_count else 0
             last_count=len(found)
             if unchanged>=8:
