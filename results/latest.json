@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-30T07:44:47.393950+00:00",
+  "checked_at": "2026-12-30T07:47:49.241518+00:00",
   "source": "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs",
-  "github_run_id": "52705347554",
+  "github_run_id": "52705738943",
   "github_event": "push",
   "regions": [
     {
       "state": "Wien",
-      "checked_at": "2026-12-30T07:44:16.942553+00:00",
+      "checked_at": "2026-12-30T07:47:06.372610+00:00",
       "status": "error",
       "all_count": 14,
       "ahs_bmhs_count": null,
@@ -20,11 +20,11 @@
         "Vorarlberg",
         "Wien"
       ],
-      "message": "RuntimeError: Ergebnisliste unvollständig: 2/14 Stellen"
+      "message": "TimeoutError: Locator.scroll_into_view_if_needed: Timeout 14996ms exceeded.\nCall log:\n  - attempting scroll into view action\n    2 × waiting for element to be stable\n      - element is not visible\n    - retrying scroll into view action\n    - waiting 20ms\n    2 × waiting for element to be stable\n      - element is not visible\n    - retrying scroll into view actio"
     },
     {
       "state": "Niederösterreich",
-      "checked_at": "2026-12-30T07:44:30.905986+00:00",
+      "checked_at": "2026-12-30T07:47:31.235721+00:00",
       "status": "state_not_offered",
       "all_count": null,
       "ahs_bmhs_count": null,
@@ -39,7 +39,7 @@
     },
     {
       "state": "Burgenland",
-      "checked_at": "2026-12-30T07:44:39.061876+00:00",
+      "checked_at": "2026-12-30T07:47:40.191477+00:00",
       "status": "verified",
       "all_count": 2,
       "ahs_bmhs_count": 0,
@@ -55,7 +55,7 @@
       "broad_categories": [
         "BD Burgenland (Verwaltungspersonal)"
       ],
-      "message": "Vollständige unbeschränkte Suche: ausschließlich Verwaltungspersonal."
+      "message": "Vollständige unbeschränkte Suche: ausschließlich nicht zur AHS/BMHS gehörige Kategorien."
     }
   ],
   "changes": [],
