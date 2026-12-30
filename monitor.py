@@ -105,6 +105,9 @@ def full_list(page, total):
         return []
     scroller = page.locator(".announcement-list-result-items")
     scroller.wait_for(state="visible", timeout=30000)
+    # Use a larger viewport so more virtualized groups can coexist on screen.
+    page.set_viewport_size({"width":1440,"height":min(24000,max(1000,total*1200))})
+    time.sleep(1.0)
     found = {}
     unchanged = 0
     last_count = -1
@@ -129,10 +132,12 @@ def full_list(page, total):
             # Rendering/unrendering other cards changes the target's position.
             # Repeat the ordinary scroll after each reflow until its content appears.
             for attempt in range(12):
+                if item.locator(".job-item").count():
+                    break
                 card.evaluate("""el => {
                   const parent=el.closest('.announcement-list-result-items');
                   const bounds=parent.getBoundingClientRect(), rect=el.getBoundingClientRect();
-                  parent.scrollTop += rect.top - bounds.top - parent.clientHeight * 0.3;
+                  parent.scrollTop += rect.top - bounds.top - Math.min(300,parent.clientHeight * 0.3);
                 }""")
                 time.sleep(0.35)
                 if item.locator(".job-item").count():
