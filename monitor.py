@@ -201,14 +201,14 @@ def decode_groups(items):
     groups=[]
     for group in items:
         d=group.get("data")
-        if not isinstance(d,dict) or not isinstance(d.get("jobs"),list):
+        if not isinstance(d,dict) or not isinstance(group.get("jobs"),list):
             raise RuntimeError("Unbekannte Ausschreibungsstruktur")
         typ=d.get("announcementType") or {}
         category=clean(typ.get("name") or typ.get("shortName"))
         if not category or not group.get("id"):
             raise RuntimeError("Ausschreibung ohne Kategorie/ID")
         jobs=[]
-        for job in d["jobs"]:
+        for job in group["jobs"]:
             school=job.get("school") or {}
             if not (job.get("id") and school.get("displayName")):
                 raise RuntimeError("Stelle ohne ID/Schule")
