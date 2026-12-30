@@ -128,13 +128,14 @@ def full_list(page, total):
             card=item.locator(".card.announcement")
             card.evaluate("(el) => el.scrollIntoView({block: 'center', inline: 'nearest'})")
             item.locator(".job-item").first.wait_for(state="attached",timeout=15000)
-            badge=card.locator("[class*=announcement-header-title-link-count]")
+            badge=card.locator(".announcement-header-title-link-count")
             badge.wait_for(state="attached",timeout=10000)
+            raw=clean(badge.inner_text())
             title=badge.get_attribute("aria-label") or badge.get_attribute("title") or ""
-            m=re.search(r"(\\d+)\\s+Stelle",title,re.I)
+            m=re.search(r"[0-9]+",raw) or re.search(r"[0-9]+",title)
             if not m:
-                raise RuntimeError(f"Keine angegebene Stellenzahl in Gruppe {i+1}")
-            declared=int(m.group(1))
+                raise RuntimeError(f"Keine angegebene Stellenzahl in Gruppe {i+1}: {raw!r} / {title!r}")
+            declared=int(m.group(0))
             before=len(found)
             collect(card,i)
             if len(found)-before!=declared:
