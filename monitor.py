@@ -59,12 +59,12 @@ def close_options(c):
 def search(page):
     loc = page.locator(".announcement-list-result-count")
     old = loc.element_handle(timeout=1000) if loc.count() else None
-    page.get_by_role("button", name=re.compile(r"^\s*Suchen\s*$", re.I)).click()
+    page.get_by_role("button", name=re.compile(r"Suchen\s*$", re.I)).click()
     if old:
         # Never mistake the previous broad search for the new filtered response.
         old.wait_for_element_state("hidden", timeout=45000)
     loc.wait_for(state="visible", timeout=45000)
-    page.get_by_role("button", name=re.compile(r"^\s*Suchen\s*$", re.I)).wait_for(state="visible", timeout=45000)
+    page.get_by_role("button", name=re.compile(r"Suchen\s*$", re.I)).wait_for(state="visible", timeout=45000)
     text = clean(loc.inner_text())
     m = COUNT.fullmatch(text)
     if not m:
@@ -74,8 +74,9 @@ def search(page):
 def read_cards(page):
     return page.locator(".card.announcement").evaluate_all("""cards => cards.flatMap(card => {
       const header = card.querySelector('.card-header')?.innerText || '';
-      const category = header.split('\\n').map(s=>s.trim()).find(Boolean) || '';
+      const category = card.querySelector(".nnouncement-header-title-link-text")?.innerText.trim() || header.split('\\n').map(s=>s.trim()).find(Boolean) || '';
       const deadline = header.match(/(\\d{2}\\.\\d{2}\\.\\d{4})\\s*-\\s*(\\d{2}\\.\\d{2}\\.\\d{4})/);
+      const referenceText = card.querySelector(".announcement-reference")?.innerText.trim();
       const ref = header.match(/(?:Ausschreibung\\s+)?(BMB-\\d{2}-\\d+|\\d+\\/\\d+-[^\\n]+|\\d{4}-[\\d.]+)/);
       return Array.from(card.querySelectorAll('.job-item')).map((job, index) => {
         const content = job.querySelector('.job-item-content');
@@ -89,7 +90,7 @@ def read_cards(page):
           }
         }
         // Only vacancy-specific publicly displayed data; omit generic announcement prose.
-        return {category, reference:ref?.[1]?.trim()||header.split('\\n').slice(0,4).join(' ').trim(),
+        return {category, reference:referenceText||ref?.[1]?.trim()||header.split('\\n').slice(0,4).join(' ').trim(),
           application_start:deadline?.[1]||null, application_end:deadline?.[2]||null,
           school:school?.innerText.trim()||'', school_url:school?.href||null,
           position:heading?.innerText.trim()||'', details:job.innerText.trim(), fields:pairs,
@@ -146,7 +147,13 @@ def query_state(browser, state, url=URL):
         out["categories"] = categories
         if CATEGORY not in categories:
             close_options(c)
-            out.update(status="category_not_offered",message="AHS/BMHS nicht im aktiven Filter angeboten; keine bestätigte Nullabfrage.")
+            # Confirm the complete broad search rather than count absent options as zero.
+            all_jobs = full_list(page, out["all_count"])
+            out["broad_categories"] = sorted(set(j["category"] for j in all_jobs))
+            if all("verwaltungspersonal" in j["category"].casefold() for j in all_jobs):
+                out.update(status="verified",ahs_bmhs_count=0,message="Vollständige unbeschränkte Suche: ausschließlich Verwaltungspersonal.")
+            else:
+                out.update(status="category_not_offered",message="AHS/BMHS nicht im aktiven Filter angeboten; keine bestätigte Nullabfrage.")
             return out
         choose(c,p,CATEGORY)
         total = search(page)
@@ -180,7 +187,7 @@ def build_report(regions, old):
     cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=14)).isoformat()
     recent=[e for e in old.get("recent_changes",[]) if e.get("checked_at","")>=cutoff]
     recent.extend(dict(change,checked_at=checked) for change in changes)
-    return {"schema":1,"checked_at":checked,"source":URL,"regions":regions,"changes":changes,
+    return {"schema":1,"checked_at":checked,"source":URL,"github_run_id":os.getenv("GITHUB_RUN_ID"),"github_event":os.getenv("GITHUB_EVENT_NAME"),"regions":regions,"changes":changes,
             "recent_changes":recent,"last_verified":baseline,"complete":all(r["status"]=="verified" for r in regions)}
 
 def main():
