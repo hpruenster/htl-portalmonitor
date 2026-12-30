@@ -1,0 +1,210 @@
+"""Read-only public teacher-vacancy browser monitor. No login, no applications."""
+import argparse, datetime as dt, hashlib, json, os, re, sys, time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+URL = "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs"
+STATES = ("Wien", "Niederösterreich", "Burgenland")
+CATEGORY = "Weiterführende höhere Schulen (AHS/BMHS)"
+ROOT = Path(__file__).resolve().parent
+RESULTS = ROOT / "results"
+COUNT = re.compile(r"^\s*([\d.\s]+)\s+Suchtreffer\s*$", re.I)
+
+def clean(text):
+    return " ".join((text or "").split())
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    tmp.replace(path)
+
+def load_json(path, default):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+def browser_options():
+    args = {"headless": True}
+    if os.getenv("CHROMIUM_PATH"):
+        args["executable_path"] = os.environ["CHROMIUM_PATH"]
+    return args
+
+def combo(page, token):
+    return page.locator(f'ng-select[id*="{token}"]')
+
+def options(page, token):
+    c = combo(page, token)
+    c.locator('[role="combobox"]').click()
+    panel = page.locator("ng-dropdown-panel:visible")
+    panel.wait_for(state="visible", timeout=20000)
+    # Options are asynchronous. Empty or unexpected markup must fail closed.
+    panel.locator('[role="option"], .ng-option').first.wait_for(state="visible", timeout=20000)
+    opts = [clean(x) for x in panel.locator('[role="option"], .ng-option').all_inner_texts()]
+    return c, panel, opts
+
+def choose(c, panel, value):
+    target = panel.get_by_text(value, exact=True)
+    if target.count() != 1:
+        raise RuntimeError(f"Option nicht eindeutig: {value}")
+    target.click()
+    label = c.locator(".ng-value-label")
+    if clean(label.inner_text()) != value:
+        raise RuntimeError(f"Auswahl nicht bestätigt: {value}")
+
+def close_options(c):
+    c.locator('[role="combobox"]').press("Escape")
+
+def search(page):
+    loc = page.locator(".announcement-list-result-count")
+    old = loc.element_handle(timeout=1000) if loc.count() else None
+    page.get_by_role("button", name=re.compile(r"^\s*Suchen\s*$", re.I)).click()
+    if old:
+        # Never mistake the previous broad search for the new filtered response.
+        old.wait_for_element_state("hidden", timeout=45000)
+    loc.wait_for(state="visible", timeout=45000)
+    page.get_by_role("button", name=re.compile(r"^\s*Suchen\s*$", re.I)).wait_for(state="visible", timeout=45000)
+    text = clean(loc.inner_text())
+    m = COUNT.fullmatch(text)
+    if not m:
+        raise RuntimeError(f"Unbekannter Trefferstatus: {text[:120]!r}")
+    return int(re.sub(r"\D", "", m.group(1)))
+
+def read_cards(page):
+    return page.locator(".card.announcement").evaluate_all("""cards => cards.flatMap(card => {
+      const header = card.querySelector('.card-header')?.innerText || '';
+      const category = header.split('\\n').map(s=>s.trim()).find(Boolean) || '';
+      const deadline = header.match(/(\\d{2}\\.\\d{2}\\.\\d{4})\\s*-\\s*(\\d{2}\\.\\d{2}\\.\\d{4})/);
+      const ref = header.match(/(?:Ausschreibung\\s+)?(BMB-\\d{2}-\\d+|\\d+\\/\\d+-[^\\n]+|\\d{4}-[\\d.]+)/);
+      return Array.from(card.querySelectorAll('.job-item')).map((job, index) => {
+        const content = job.querySelector('.job-item-content');
+        const school = content?.querySelector('a');
+        const heading = content?.querySelector('.job-item-content-header');
+        const pairs = [];
+        for (const dl of job.querySelectorAll('dl')) {
+          for (const term of dl.querySelectorAll('dt')) {
+            let val=term.nextElementSibling;
+            if (val?.tagName==='DD') pairs.push({field:term.innerText.trim(),value:val.innerText.trim()});
+          }
+        }
+        // Only vacancy-specific publicly displayed data; omit generic announcement prose.
+        return {category, reference:ref?.[1]?.trim()||header.split('\\n').slice(0,4).join(' ').trim(),
+          application_start:deadline?.[1]||null, application_end:deadline?.[2]||null,
+          school:school?.innerText.trim()||'', school_url:school?.href||null,
+          position:heading?.innerText.trim()||'', details:job.innerText.trim(), fields:pairs,
+          portal_url:'https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs', occurrence:index};
+      });
+    })""")
+
+def full_list(page, total):
+    if total == 0:
+        return []
+    scroller = page.locator(".announcement-list-result-items")
+    scroller.wait_for(state="visible", timeout=30000)
+    found = {}
+    unchanged = 0
+    last_count = -1
+    # The portal loads more announcement groups on vertical scroll.
+    for _ in range(120):
+        for job in read_cards(page):
+            if not job["school"] or not job["position"]:
+                raise RuntimeError("Stellenkarte unvollständig (Schule/Position)")
+            key = hashlib.sha256(json.dumps([job["reference"], job["school"], job["position"], job["occurrence"], job["details"]], ensure_ascii=False).encode()).hexdigest()
+            found[key] = job
+        if len(found) == total:
+            return [dict(j, id=k) for k,j in found.items()]
+        if len(found) > total:
+            raise RuntimeError(f"Mehr Karten als Treffer: {len(found)}/{total}")
+        unchanged = unchanged+1 if len(found)==last_count else 0
+        last_count = len(found)
+        if unchanged >= 8:
+            break
+        scroller.evaluate("(el) => { el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + Math.max(100, el.clientHeight * 0.8)); }")
+        time.sleep(0.35 if unchanged < 3 else 1.0)
+    raise RuntimeError(f"Ergebnisliste unvollständig: {len(found)}/{total} Stellen")
+
+def query_state(browser, state, url=URL):
+    page = browser.new_page(viewport={"width":1440,"height":1000}, locale="de-AT")
+    out = {"state":state,"checked_at":now(),"status":"error","all_count":None,"ahs_bmhs_count":None,"categories":[],"jobs":[]}
+    try:
+        # A fresh page per state prevents stale previous results.
+        response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        if response and response.status >= 400:
+            raise RuntimeError(f"HTTP {response.status}")
+        c,p,available = options(page,"filterTenantId")
+        out["available_states"] = available
+        if state not in available:
+            out.update(status="state_not_offered",message="Bundesland im aktiven Portalfilter nicht angeboten; keine Aussage über Null Treffer.")
+            return out
+        choose(c,p,state)
+        out["all_count"] = search(page)
+        if out["all_count"] == 0:
+            out.update(status="verified",ahs_bmhs_count=0)
+            return out
+        c,p,categories = options(page,"announcementType")
+        out["categories"] = categories
+        if CATEGORY not in categories:
+            close_options(c)
+            out.update(status="category_not_offered",message="AHS/BMHS nicht im aktiven Filter angeboten; keine bestätigte Nullabfrage.")
+            return out
+        choose(c,p,CATEGORY)
+        total = search(page)
+        out["jobs"] = full_list(page,total)
+        out.update(status="verified",ahs_bmhs_count=total)
+        return out
+    except Exception as exc:
+        out["message"] = f"{type(exc).__name__}: {str(exc)[:350]}"
+        return out
+    finally:
+        page.close()
+
+def build_report(regions, old):
+    changes = []
+    baseline = dict(old.get("last_verified",{}))
+    for r in regions:
+        if r["status"]!="verified":
+            continue # failure never replaces last known-good state
+        before = baseline.get(r["state"],[])
+        oldids={j["id"] for j in before}
+        newids={j["id"] for j in r["jobs"]}
+        for j in r["jobs"]:
+            if j["id"] not in oldids:
+                changes.append({"state":r["state"],"type":"new_or_changed","job":j})
+        if r["state"] in baseline:
+            for j in before:
+                if j["id"] not in newids:
+                    changes.append({"state":r["state"],"type":"no_longer_listed","job":j})
+        baseline[r["state"]]=r["jobs"]
+    checked=now()
+    cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=14)).isoformat()
+    recent=[e for e in old.get("recent_changes",[]) if e.get("checked_at","")>=cutoff]
+    recent.extend(dict(change,checked_at=checked) for change in changes)
+    return {"schema":1,"checked_at":checked,"source":URL,"regions":regions,"changes":changes,
+            "recent_changes":recent,"last_verified":baseline,"complete":all(r["status"]=="verified" for r in regions)}
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--url",default=URL)
+    parser.add_argument("--results",type=Path,default=RESULTS)
+    args=parser.parse_args()
+    prior=load_json(args.results/"latest.json",{})
+    try:
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(**browser_options())
+            try:
+                regions=[query_state(browser,s,args.url) for s in STATES]
+            finally:
+                browser.close()
+    except Exception as exc:
+        regions=[{"state":s,"status":"error","all_count":None,"ahs_bmhs_count":None,
+                  "jobs":[],"message":f"Browserfehler: {type(exc).__name__}: {str(exc)[:350]}"} for s in STATES]
+    report=build_report(regions,prior)
+    write_json(args.results/"latest.json",report)
+    for r in report["regions"]:
+        print(f'{r["state"]}: {r["status"]} | alle={r["all_count"]} | AHS/BMHS={r["ahs_bmhs_count"]}')
+    # Preserve new status even on partial/failing run. Nonzero signals error; no retries through access barriers.
+    return 0 if all(r["status"]!="error" for r in regions) else 2
+
+if __name__=="__main__":
+    sys.exit(main())
