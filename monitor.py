@@ -126,8 +126,19 @@ def full_list(page, total):
             item=wrappers.nth(i)
             # The custom wrapper has no CSS box; scroll its real card element.
             card=item.locator(".card.announcement")
-            card.evaluate("(el) => el.scrollIntoView({block: 'center', inline: 'nearest'})")
-            item.locator(".job-item").first.wait_for(state="attached",timeout=15000)
+            # Rendering/unrendering other cards changes the target's position.
+            # Repeat the ordinary scroll after each reflow until its content appears.
+            for attempt in range(12):
+                card.evaluate("""el => {
+                  const parent=el.closest('.announcement-list-result-items');
+                  const bounds=parent.getBoundingClientRect(), rect=el.getBoundingClientRect();
+                  parent.scrollTop += rect.top - bounds.top - parent.clientHeight * 0.3;
+                }""")
+                time.sleep(0.35)
+                if item.locator(".job-item").count():
+                    break
+            else:
+                raise RuntimeError(f"Gruppe {i+1}/{group_count} nach Scrollen nicht geladen")
             badge=card.locator(".announcement-header-title-link-count")
             badge.wait_for(state="attached",timeout=10000)
             raw=clean(badge.inner_text())
