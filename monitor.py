@@ -120,8 +120,10 @@ def full_list(page, total):
     if wrappers.count():
         for i in range(wrappers.count()):
             item=wrappers.nth(i)
-            item.scroll_into_view_if_needed(timeout=15000)
-            item.locator(".job-item").first.wait_for(state="visible",timeout=15000)
+            # The custom wrapper has no CSS box; scroll its real card element.
+            card=item.locator(".card.announcement")
+            card.evaluate("(el) => el.scrollIntoView({block: 'center', inline: 'nearest'})")
+            item.locator(".job-item").first.wait_for(state="attached",timeout=15000)
             collect()
             if len(found)==total:
                 return [dict(j,id=k) for k,j in found.items()]
