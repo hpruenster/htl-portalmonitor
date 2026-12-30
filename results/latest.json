@@ -1,26 +1,30 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-30T07:42:01.062038+00:00",
+  "checked_at": "2026-12-30T07:44:47.393950+00:00",
   "source": "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs",
+  "github_run_id": "52705347554",
+  "github_event": "push",
   "regions": [
     {
       "state": "Wien",
-      "checked_at": "2026-12-30T07:40:25.768207+00:00",
+      "checked_at": "2026-12-30T07:44:16.942553+00:00",
       "status": "error",
-      "all_count": null,
+      "all_count": 14,
       "ahs_bmhs_count": null,
-      "categories": [],
+      "categories": [
+        "Verwaltungspersonal"
+      ],
       "jobs": [],
       "available_states": [
         "Burgenland",
         "Vorarlberg",
         "Wien"
       ],
-      "message": "TimeoutError: Locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_role(\"button\", name=re.compile(r\"^\\s*Suchen\\s*$\", re.IGNORECASE))\n"
+      "message": "RuntimeError: Ergebnisliste unvollständig: 2/14 Stellen"
     },
     {
       "state": "Niederösterreich",
-      "checked_at": "2026-12-30T07:41:07.410670+00:00",
+      "checked_at": "2026-12-30T07:44:30.905986+00:00",
       "status": "state_not_offered",
       "all_count": null,
       "ahs_bmhs_count": null,
@@ -35,22 +39,29 @@
     },
     {
       "state": "Burgenland",
-      "checked_at": "2026-12-30T07:41:19.043800+00:00",
-      "status": "error",
-      "all_count": null,
-      "ahs_bmhs_count": null,
-      "categories": [],
+      "checked_at": "2026-12-30T07:44:39.061876+00:00",
+      "status": "verified",
+      "all_count": 2,
+      "ahs_bmhs_count": 0,
+      "categories": [
+        "Verwaltungspersonal"
+      ],
       "jobs": [],
       "available_states": [
         "Burgenland",
         "Vorarlberg",
         "Wien"
       ],
-      "message": "TimeoutError: Locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_role(\"button\", name=re.compile(r\"^\\s*Suchen\\s*$\", re.IGNORECASE))\n"
+      "broad_categories": [
+        "BD Burgenland (Verwaltungspersonal)"
+      ],
+      "message": "Vollständige unbeschränkte Suche: ausschließlich Verwaltungspersonal."
     }
   ],
   "changes": [],
   "recent_changes": [],
-  "last_verified": {},
+  "last_verified": {
+    "Burgenland": []
+  },
   "complete": false
 }
