@@ -174,73 +174,105 @@ def full_list(page, total):
             time.sleep(0.35 if unchanged<3 else 1.0)
     raise RuntimeError(f"Ergebnisliste unvollständig: {len(found)}/{total} Stellen")
 
-def response_shape(value, depth=0):
-    if depth>=6:
-        return type(value).__name__
-    if isinstance(value,dict):
-        return {k:response_shape(v,depth+1) for k,v in list(value.items())[:65]}
-    if isinstance(value,list):
-        return {"length":len(value),"first":response_shape(value[0],depth+1) if value else None}
-    return type(value).__name__
+def is_teaching_target(category):
+    normalized=category.casefold().replace(" ","")
+    return "ahs/bmhs" in normalized or "bmhs" in normalized or normalized=="ahs"
 
-def public_search_responses(responses):
-    result=[]
-    for r in responses:
-        try:
-            if "json" not in r.headers.get("content-type","").lower(): continue
-            url=urlsplit(r.url)
-            if url.hostname!="bewerbung.bildung.gv.at": continue
-            # Only schema and lengths; no credentials, query strings, or raw payload.
-            if re.search(r"auth|token|login|session|profile|user",url.path,re.I): continue
-            data=r.json()
-            result.append({"path":url.path,"status":r.status,"shape":response_shape(data)})
-        except Exception:
-            pass
-    return result[-20:]
+def known_other_category(category):
+    normalized=category.casefold()
+    return any(x in normalized for x in ("verwaltungspersonal","pflichtschulen","berufsschulen","(aps)","(bs)")) or normalized.strip() in ("aps","bs")
+
+def get_search_payload(responses, start, ui_count):
+    for response in reversed(responses[start:]):
+        p=urlsplit(response.url)
+        if p.hostname=="bewerbung.bildung.gv.at" and p.path=="/host/bewo/api/v1/query/anon":
+            if response.status!=200:
+                raise RuntimeError(f"Portal-Antwort HTTP {response.status}")
+            data=response.json()
+            items=data.get("items")
+            if not isinstance(items,list):
+                raise RuntimeError("Suchantwort ohne gültige Ausschreibungsliste")
+            if len(items)!=ui_count:
+                raise RuntimeError(f"UI/JSON-Abgleich: {ui_count} Treffer, {len(items)} Gruppen")
+            return items
+    raise RuntimeError("Keine JSON-Suchantwort des Portals empfangen")
+
+def decode_groups(items):
+    groups=[]
+    for group in items:
+        d=group.get("data")
+        if not isinstance(d,dict) or not isinstance(d.get("jobs"),list):
+            raise RuntimeError("Unbekannte Ausschreibungsstruktur")
+        typ=d.get("announcementType") or {}
+        category=clean(typ.get("name") or typ.get("shortName"))
+        if not category or not group.get("id"):
+            raise RuntimeError("Ausschreibung ohne Kategorie/ID")
+        jobs=[]
+        for job in d["jobs"]:
+            school=job.get("school") or {}
+            if not (job.get("id") and school.get("displayName")):
+                raise RuntimeError("Stelle ohne ID/Schule")
+            # Whitelist only public vacancy fields; ignore general prose and other fields.
+            subjects=[{k:v for k,v in x.items() if k in ("id","name","displayName","hours","hoursKind","totalHours","subjectId","shortName")} for x in (job.get("subjects") or []) if isinstance(x,dict)]
+            entry={"category":category,"category_short":typ.get("shortName"),"reference":d.get("referenceNumber"),"application_start":d.get("validFrom"),"application_end":d.get("validTo"),"school":school["displayName"],"school_url":school.get("link"),"city":school.get("city"),"position":job.get("displayName"),"subjects":subjects,"min_salary":job.get("minSalary"),"total_hours":job.get("totalHours"),"hours_kind":job.get("totalHoursKind"),"tags":job.get("tags"),"start":job.get("from"),"end":job.get("to"),"additional_info":job.get("additionalInfo"),"additional_qualifications":job.get("additionalQualifications"),"source_job_id":job["id"],"portal_url":URL}
+            entry["id"]=hashlib.sha256(json.dumps(entry,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+            jobs.append(entry)
+        groups.append({"category":category,"category_short":typ.get("shortName"),"jobs":jobs})
+    return groups
 
 def query_state(browser, state, url=URL):
-    page = browser.new_page(viewport={"width":1440,"height":1000}, locale="de-AT")
+    page=browser.new_page(viewport={"width":1440,"height":1000},locale="de-AT")
     responses=[]
-    page.on("response",lambda r: responses.append(r) if r.request.resource_type in ("xhr","fetch") else None)
-    out = {"state":state,"checked_at":now(),"status":"error","all_count":None,"ahs_bmhs_count":None,"categories":[],"jobs":[]}
+    page.on("response",lambda r:responses.append(r) if r.request.resource_type in ("xhr","fetch") else None)
+    out={"state":state,"checked_at":now(),"status":"error","all_count":None,"ahs_bmhs_count":None,"jobs":[]}
     try:
-        # A fresh page per state prevents stale previous results.
-        response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        if response and response.status >= 400:
+        response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
+        if response and response.status>=400:
             raise RuntimeError(f"HTTP {response.status}")
-        c,p,available = options(page,"filterTenantId")
-        out["available_states"] = available
+        c,p,available=options(page,"filterTenantId")
+        out["available_states"]=available
         if state not in available:
             out.update(status="state_not_offered",message="Bundesland im aktiven Portalfilter nicht angeboten; keine Aussage über Null Treffer.")
             return out
         choose(c,p,state)
-        out["all_count"] = search(page)
-        if out["all_count"] == 0:
-            out.update(status="verified",ahs_bmhs_count=0)
-            return out
-        all_jobs = full_list(page, out["all_count"])
-        out["all_job_count"] = len(all_jobs)
-        out["broad_categories"] = sorted(set(j["category"] for j in all_jobs))
-        c,p,categories = options(page,"announcementType")
-        out["categories"] = categories
-        if CATEGORY not in categories:
-            close_options(c)
-            # Confirm the complete broad search rather than count absent options as zero.
-            if all(any(label in j["category"].casefold() for label in ("verwaltungspersonal", "allgemeinbildende pflichtschulen (aps)", "berufsbildende pflichtschulen (bs)")) for j in all_jobs):
-                out.update(status="verified",ahs_bmhs_count=0,message="Vollständige unbeschränkte Suche: ausschließlich nicht zur AHS/BMHS gehörige Kategorien.")
+        start=len(responses)
+        total=search(page)
+        out["all_count"]=total
+        groups=decode_groups(get_search_payload(responses,start,total))
+        out["all_job_count"]=sum(len(g["jobs"]) for g in groups)
+        out["broad_categories"]=sorted(set(g["category"] for g in groups))
+        out["category_counts"]={k:sum(len(g["jobs"]) for g in groups if g["category"]==k) for k in out["broad_categories"]}
+        target=[g for g in groups if is_teaching_target(g["category"]) or is_teaching_target(g["category_short"] or "")]
+        unknown=[g["category"] for g in groups if g not in target and not (known_other_category(g["category"]) or known_other_category(g["category_short"] or ""))]
+        if unknown:
+            raise RuntimeError(f"Nicht eingeordnete Ausschreibungsarten: {sorted(set(unknown))}")
+        out["jobs"]=[j for g in target for j in g["jobs"]]
+        out["ahs_bmhs_count"]=len(out["jobs"])
+        out["ahs_bmhs_search_hits"]=len(target)
+        out["status"]="verified"
+        out["method"]="Interaktive Suche, vollständige öffentliche JSON-Antwort mit UI-Trefferzahl abgeglichen"
+        # When available, verify the category filter independently, too.
+        if target:
+            c,p,categories=options(page,"announcementType")
+            out["categories"]=categories
+            matching=[v for v in categories if is_teaching_target(v)]
+            if len(matching)==1:
+                choose(c,p,matching[0])
+                start=len(responses)
+                narrow_count=search(page)
+                narrow=decode_groups(get_search_payload(responses,start,narrow_count))
+                narrow_jobs=[j for g in narrow for j in g["jobs"]]
+                if {j["source_job_id"] for j in narrow_jobs}!={j["source_job_id"] for j in out["jobs"]}:
+                    raise RuntimeError("Abweichung zwischen breiter und gefilterter Suche")
+                out["filtered_count_verified"]=True
             else:
-                out.update(status="category_not_offered",message="AHS/BMHS nicht im aktiven Filter angeboten; keine bestätigte Nullabfrage.")
-            return out
-        choose(c,p,CATEGORY)
-        total = search(page)
-        out["jobs"] = full_list(page,total)
-        out.update(status="verified",ahs_bmhs_count=len(out["jobs"]),ahs_bmhs_search_hits=total)
+                close_options(c)
+                out["filtered_count_verified"]=False
         return out
     except Exception as exc:
-        out["message"] = f"{type(exc).__name__}: {str(exc)[:350]}"
+        out.update(status="error",message=f"{type(exc).__name__}: {str(exc)[:350]}",jobs=[],ahs_bmhs_count=None)
         return out
     finally:
-        out["public_response_shapes"]=public_search_responses(responses)
         page.close()
 
 def build_report(regions, old):
