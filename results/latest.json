@@ -1,31 +1,28 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-30T08:03:48.423025+00:00",
+  "checked_at": "2026-12-30T08:05:28.723099+00:00",
   "source": "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs",
-  "github_run_id": "52707935683",
+  "github_run_id": "52708347870",
   "github_event": "push",
   "regions": [
     {
       "state": "Wien",
-      "checked_at": "2026-12-30T08:02:42.396613+00:00",
+      "checked_at": "2026-12-30T08:05:02.552849+00:00",
       "status": "error",
       "all_count": 14,
       "ahs_bmhs_count": null,
-      "categories": [
-        "Allgemeinbildende Pflichtschulen (APS)",
-        "Verwaltungspersonal"
-      ],
+      "categories": [],
       "jobs": [],
       "available_states": [
         "Burgenland",
         "Vorarlberg",
         "Wien"
       ],
-      "message": "TimeoutError: Locator.wait_for: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\".announcement-list-result-items\") to be visible\n    64 × locator resolved to hidden <div _ngcontent-ng-c784577580=\"\" class=\"announcement-list-result-items\">…</div>\n"
+      "message": "RuntimeError: Keine angegebene Stellenzahl in Gruppe 1"
     },
     {
       "state": "Niederösterreich",
-      "checked_at": "2026-12-30T08:03:25.116949+00:00",
+      "checked_at": "2026-12-30T08:05:11.690890+00:00",
       "status": "state_not_offered",
       "all_count": null,
       "ahs_bmhs_count": null,
@@ -40,23 +37,18 @@
     },
     {
       "state": "Burgenland",
-      "checked_at": "2026-12-30T08:03:36.905655+00:00",
-      "status": "verified",
+      "checked_at": "2026-12-30T08:05:20.431085+00:00",
+      "status": "error",
       "all_count": 2,
-      "ahs_bmhs_count": 0,
-      "categories": [
-        "Verwaltungspersonal"
-      ],
+      "ahs_bmhs_count": null,
+      "categories": [],
       "jobs": [],
       "available_states": [
         "Burgenland",
         "Vorarlberg",
         "Wien"
       ],
-      "broad_categories": [
-        "BD Burgenland (Verwaltungspersonal)"
-      ],
-      "message": "Vollständige unbeschränkte Suche: ausschließlich nicht zur AHS/BMHS gehörige Kategorien."
+      "message": "RuntimeError: Keine angegebene Stellenzahl in Gruppe 1"
     }
   ],
   "changes": [],
