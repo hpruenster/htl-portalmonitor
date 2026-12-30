@@ -1,6 +1,7 @@
 """Read-only public teacher-vacancy browser monitor. No login, no applications."""
 import argparse, datetime as dt, hashlib, json, os, re, sys, time
 from pathlib import Path
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 URL = "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs"
@@ -173,8 +174,34 @@ def full_list(page, total):
             time.sleep(0.35 if unchanged<3 else 1.0)
     raise RuntimeError(f"Ergebnisliste unvollständig: {len(found)}/{total} Stellen")
 
+def response_shape(value, depth=0):
+    if depth>=6:
+        return type(value).__name__
+    if isinstance(value,dict):
+        return {k:response_shape(v,depth+1) for k,v in list(value.items())[:65]}
+    if isinstance(value,list):
+        return {"length":len(value),"first":response_shape(value[0],depth+1) if value else None}
+    return type(value).__name__
+
+def public_search_responses(responses):
+    result=[]
+    for r in responses:
+        try:
+            if "json" not in r.headers.get("content-type","").lower(): continue
+            url=urlsplit(r.url)
+            if url.hostname!="bewerbung.bildung.gv.at": continue
+            # Only schema and lengths; no credentials, query strings, or raw payload.
+            if re.search(r"auth|token|login|session|profile|user",url.path,re.I): continue
+            data=r.json()
+            result.append({"path":url.path,"status":r.status,"shape":response_shape(data)})
+        except Exception:
+            pass
+    return result[-20:]
+
 def query_state(browser, state, url=URL):
     page = browser.new_page(viewport={"width":1440,"height":1000}, locale="de-AT")
+    responses=[]
+    page.on("response",lambda r: responses.append(r) if r.request.resource_type in ("xhr","fetch") else None)
     out = {"state":state,"checked_at":now(),"status":"error","all_count":None,"ahs_bmhs_count":None,"categories":[],"jobs":[]}
     try:
         # A fresh page per state prevents stale previous results.
@@ -213,6 +240,7 @@ def query_state(browser, state, url=URL):
         out["message"] = f"{type(exc).__name__}: {str(exc)[:350]}"
         return out
     finally:
+        out["public_response_shapes"]=public_search_responses(responses)
         page.close()
 
 def build_report(regions, old):
