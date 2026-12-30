@@ -1,17 +1,18 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-30T08:00:42.657364+00:00",
+  "checked_at": "2026-12-30T08:03:48.423025+00:00",
   "source": "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs",
-  "github_run_id": "52707610558",
+  "github_run_id": "52707935683",
   "github_event": "push",
   "regions": [
     {
       "state": "Wien",
-      "checked_at": "2026-12-30T08:00:18.951013+00:00",
+      "checked_at": "2026-12-30T08:02:42.396613+00:00",
       "status": "error",
       "all_count": 14,
       "ahs_bmhs_count": null,
       "categories": [
+        "Allgemeinbildende Pflichtschulen (APS)",
         "Verwaltungspersonal"
       ],
       "jobs": [],
@@ -20,11 +21,11 @@
         "Vorarlberg",
         "Wien"
       ],
-      "message": "RuntimeError: Mehr Karten als Treffer: 16/14"
+      "message": "TimeoutError: Locator.wait_for: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\".announcement-list-result-items\") to be visible\n    64 × locator resolved to hidden <div _ngcontent-ng-c784577580=\"\" class=\"announcement-list-result-items\">…</div>\n"
     },
     {
       "state": "Niederösterreich",
-      "checked_at": "2026-12-30T08:00:26.975698+00:00",
+      "checked_at": "2026-12-30T08:03:25.116949+00:00",
       "status": "state_not_offered",
       "all_count": null,
       "ahs_bmhs_count": null,
@@ -39,7 +40,7 @@
     },
     {
       "state": "Burgenland",
-      "checked_at": "2026-12-30T08:00:34.940848+00:00",
+      "checked_at": "2026-12-30T08:03:36.905655+00:00",
       "status": "verified",
       "all_count": 2,
       "ahs_bmhs_count": 0,
