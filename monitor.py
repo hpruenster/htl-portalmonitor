@@ -115,21 +115,33 @@ def full_list(page, total):
             key = hashlib.sha256(json.dumps([job["reference"], job["school"], job["position"], job["occurrence"], job["details"]], ensure_ascii=False).encode()).hexdigest()
             scan_key=(group_index,job["occurrence"]) if group_index is not None else key
             found[scan_key] = dict(job,id=key)
-        if len(found)>total:
+        if group_index is None and len(found)>total:
             raise RuntimeError(f"Mehr Karten als Treffer: {len(found)}/{total}")
     # Each virtualized portal card has a persistent wrapper, but its contents
     # exist only when it intersects the viewport. Visit every wrapper in order.
     wrappers=scroller.locator("intercom-announcement-item")
     if wrappers.count():
-        for i in range(wrappers.count()):
+        group_count=wrappers.count()
+        for i in range(group_count):
             item=wrappers.nth(i)
             # The custom wrapper has no CSS box; scroll its real card element.
             card=item.locator(".card.announcement")
             card.evaluate("(el) => el.scrollIntoView({block: 'center', inline: 'nearest'})")
             item.locator(".job-item").first.wait_for(state="attached",timeout=15000)
-            collect(card, i)
-        if len(found)==total:
+            badge=card.locator("[class*=announcement-header-title-link-count]")
+            badge.wait_for(state="attached",timeout=10000)
+            title=badge.get_attribute("aria-label") or badge.get_attribute("title") or ""
+            m=re.search(r"(\\d+)\\s+Stelle",title,re.I)
+            if not m:
+                raise RuntimeError(f"Keine angegebene Stellenzahl in Gruppe {i+1}")
+            declared=int(m.group(1))
+            before=len(found)
+            collect(card,i)
+            if len(found)-before!=declared:
+                raise RuntimeError(f"Gruppe {i+1}: {len(found)-before}/{declared} Stellen")
+        if wrappers.count()==group_count and (group_count==total or len(found)==total):
             return list(found.values())
+        raise RuntimeError(f"Trefferabgleich: {group_count} Gruppen, {len(found)} Stellen, {total} Suchtreffer")
     else:
         # Legacy/simple infinite-scroll list (also exercised by local fixtures).
         for _ in range(120):
@@ -162,13 +174,14 @@ def query_state(browser, state, url=URL):
         if out["all_count"] == 0:
             out.update(status="verified",ahs_bmhs_count=0)
             return out
+        all_jobs = full_list(page, out["all_count"])
+        out["all_job_count"] = len(all_jobs)
+        out["broad_categories"] = sorted(set(j["category"] for j in all_jobs))
         c,p,categories = options(page,"announcementType")
         out["categories"] = categories
         if CATEGORY not in categories:
             close_options(c)
             # Confirm the complete broad search rather than count absent options as zero.
-            all_jobs = full_list(page, out["all_count"])
-            out["broad_categories"] = sorted(set(j["category"] for j in all_jobs))
             if all(any(label in j["category"].casefold() for label in ("verwaltungspersonal", "allgemeinbildende pflichtschulen (aps)", "berufsbildende pflichtschulen (bs)")) for j in all_jobs):
                 out.update(status="verified",ahs_bmhs_count=0,message="Vollständige unbeschränkte Suche: ausschließlich nicht zur AHS/BMHS gehörige Kategorien.")
             else:
@@ -177,7 +190,7 @@ def query_state(browser, state, url=URL):
         choose(c,p,CATEGORY)
         total = search(page)
         out["jobs"] = full_list(page,total)
-        out.update(status="verified",ahs_bmhs_count=total)
+        out.update(status="verified",ahs_bmhs_count=len(out["jobs"]),ahs_bmhs_search_hits=total)
         return out
     except Exception as exc:
         out["message"] = f"{type(exc).__name__}: {str(exc)[:350]}"
