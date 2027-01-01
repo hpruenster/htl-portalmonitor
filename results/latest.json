@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-31T05:07:39.391369+00:00",
+  "checked_at": "2027-01-01T05:11:23.436067+00:00",
   "source": "https://bewerbung.bildung.gv.at/app/portal/#/app/bewo/jobs",
-  "github_run_id": "52906028221",
+  "github_run_id": "53092712939",
   "github_event": "schedule",
   "regions": [
     {
       "state": "Wien",
-      "checked_at": "2026-12-31T05:07:11.259182+00:00",
+      "checked_at": "2027-01-01T05:11:00.325974+00:00",
       "status": "verified",
       "all_count": 14,
       "ahs_bmhs_count": 0,
@@ -31,7 +31,7 @@
     },
     {
       "state": "Niederösterreich",
-      "checked_at": "2026-12-31T05:07:20.988437+00:00",
+      "checked_at": "2027-01-01T05:11:08.418927+00:00",
       "status": "state_not_offered",
       "all_count": null,
       "ahs_bmhs_count": null,
@@ -45,7 +45,7 @@
     },
     {
       "state": "Burgenland",
-      "checked_at": "2026-12-31T05:07:30.157355+00:00",
+      "checked_at": "2027-01-01T05:11:15.787886+00:00",
       "status": "verified",
       "all_count": 2,
       "ahs_bmhs_count": 0,
